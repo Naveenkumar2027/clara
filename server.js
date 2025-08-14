@@ -462,15 +462,22 @@ io.on('connection', (socket) => {
       }
 
       if (clientSocketId) {
+        // Notify client that call is accepted and video call will start
         io.to(clientSocketId).emit('call-accepted', {
           staffName: staffUser.name,
-          staffDepartment: staffUser.department
+          staffDepartment: staffUser.department,
+          callId: selectedCall._id,
+          staffSocketId: socket.id
         });
+        
+        // Notify staff that video call can start
+        socket.emit('call-started', { 
+          callId: selectedCall._id, 
+          clientId: selectedCall.clientId,
+          clientSocketId: clientSocketId
+        });
+        
         waitingCalls.delete(clientSocketId);
-      }
-
-      if (selectedCall) {
-        socket.emit('call-started', { callId, clientId: selectedCall.clientId });
       }
     } catch (error) {
       socket.emit('error', { message: 'Failed to accept call' });
@@ -480,17 +487,43 @@ io.on('connection', (socket) => {
   // Video call signaling
   socket.on('offer', (data) => {
     const { target, offer } = data;
+    console.log(`📹 Video offer from ${socket.id} to ${target}`);
     io.to(target).emit('offer', { offer, from: socket.id });
   });
 
   socket.on('answer', (data) => {
     const { target, answer } = data;
+    console.log(`📹 Video answer from ${socket.id} to ${target}`);
     io.to(target).emit('answer', { answer, from: socket.id });
   });
 
   socket.on('ice-candidate', (data) => {
     const { target, candidate } = data;
     io.to(target).emit('ice-candidate', { candidate, from: socket.id });
+  });
+
+  // Video call connection management
+  socket.on('join-video-room', (data) => {
+    const { callId, role } = data;
+    socket.join(`video-room-${callId}`);
+    console.log(`📹 ${role} joined video room: ${callId}`);
+    
+    // Notify other participants
+    socket.to(`video-room-${callId}`).emit('participant-joined', { 
+      participantId: socket.id, 
+      role 
+    });
+  });
+
+  socket.on('leave-video-room', (data) => {
+    const { callId } = data;
+    socket.leave(`video-room-${callId}`);
+    console.log(`📹 Left video room: ${callId}`);
+    
+    // Notify other participants
+    socket.to(`video-room-${callId}`).emit('participant-left', { 
+      participantId: socket.id 
+    });
   });
 
   // Call decision
@@ -821,7 +854,7 @@ app.get('/api/health', async (req, res) => {
 });
 
 // Start server
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Clara AI Reception System running on port ${PORT}`);
   console.log(`📱 Client Interface: http://localhost:${PORT}`);
   console.log(`👥 Staff Interface: http://localhost:${PORT}/staff`);
@@ -831,6 +864,19 @@ server.listen(PORT, () => {
   console.log(`🏫 College AI API: http://localhost:${PORT}/api/college/ask`);
   console.log(`🔗 n8n Integration API: http://localhost:${PORT}/api/n8n`);
   console.log(`🧪 n8n Test endpoint: http://localhost:${PORT}/api/n8n/test`);
+  
+  // Cross-device access information
+  console.log(`\n🌐 Cross-Device Access:`);
+  console.log(`   To access from other devices on the same network:`);
+  console.log(`   - Find your computer's IP address using 'ipconfig' (Windows) or 'ifconfig' (Mac/Linux)`);
+  console.log(`   - Use: http://YOUR_IP_ADDRESS:${PORT}`);
+  console.log(`   - Example: http://192.168.1.100:${PORT}`);
+  console.log(`   - Staff Interface: http://YOUR_IP_ADDRESS:${PORT}/staff`);
+  console.log(`\n📋 Quick Setup:`);
+  console.log(`   1. Run 'ipconfig' to find your IP address`);
+  console.log(`   2. On Device 1: Open staff interface and login`);
+  console.log(`   3. On Device 2: Open client interface and start conversation`);
+  console.log(`   4. Accept call on Device 1 to establish video call`);
   
   const GEMINI_KEY = process.env.GEMINI_API_KEY;
   

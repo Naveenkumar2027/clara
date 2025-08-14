@@ -24,6 +24,15 @@ class Clara {
 		this.pendingSpeakQueue = [];
 		this.noSpeechRetries = 0;
         
+        // Video call properties
+        this.peerConnection = null;
+        this.localStream = null;
+        this.remoteStream = null;
+        this.isMuted = false;
+        this.isVideoOff = false;
+        this.currentCallId = null;
+        this.staffSocketId = null;
+        
         this.initializeElements();
         this.initializeSpeechRecognition();
 		this.initializeVoices();
@@ -44,6 +53,14 @@ class Clara {
         this.speechStatus = document.getElementById('speechStatus');
         this.statusDot = document.getElementById('statusDot');
         this.statusText = document.getElementById('statusText');
+        
+        // Video call elements
+        this.videoCallContainer = document.getElementById('videoCallContainer');
+        this.localVideo = document.getElementById('localVideo');
+        this.remoteVideo = document.getElementById('remoteVideo');
+        this.endCallBtn = document.getElementById('endCallBtn');
+        this.muteBtn = document.getElementById('muteBtn');
+        this.videoBtn = document.getElementById('videoBtn');
         
         // Error handling
         this.errorModal = document.getElementById('errorModal');
@@ -210,6 +227,11 @@ class Clara {
                 this.closeErrorModal();
             }
         });
+        
+        // Video call controls
+        this.endCallBtn.addEventListener('click', () => this.endVideoCall());
+        this.muteBtn.addEventListener('click', () => this.toggleMute());
+        this.videoBtn.addEventListener('click', () => this.toggleVideo());
     }
 
     setupSocketListeners() {
@@ -261,12 +283,31 @@ class Clara {
         });
 
         this.socket.on('call-accepted', (data) => {
-            this.addMessage(`Your call has been accepted by ${data.staffName} from ${data.staffDepartment}. You will be connected shortly.`, 'system');
+            this.addMessage(`Your call has been accepted by ${data.staffName} from ${data.staffDepartment}. Starting video call...`, 'system');
+            this.currentCallId = data.callId;
+            this.staffSocketId = data.staffSocketId;
+            this.startVideoCall();
         });
 
         this.socket.on('call-completed', (data) => {
             const decision = data.decision === 'accepted' ? 'accepted' : 'declined';
             this.addMessage(`Your meeting request has been ${decision}. ${data.notes ? 'Notes: ' + data.notes : ''}`, 'system');
+        });
+
+        // Video call signaling
+        this.socket.on('offer', (data) => {
+            console.log('Received offer from:', data.from);
+            this.handleOffer(data.offer, data.from);
+        });
+
+        this.socket.on('answer', (data) => {
+            console.log('Received answer from:', data.from);
+            this.handleAnswer(data.answer);
+        });
+
+        this.socket.on('ice-candidate', (data) => {
+            console.log('Received ICE candidate from:', data.from);
+            this.handleIceCandidate(data.candidate);
         });
 
         // Error handling
@@ -750,6 +791,163 @@ class Clara {
         const welcomeTime = document.getElementById('welcomeTime');
         if (welcomeTime) {
             welcomeTime.textContent = new Date().toLocaleTimeString();
+        }
+    }
+
+    // Video Call Methods
+    async startVideoCall() {
+        try {
+            // Get user media
+            this.localStream = await navigator.mediaDevices.getUserMedia({
+                video: true,
+                audio: true
+            });
+            
+            this.localVideo.srcObject = this.localStream;
+            
+            // Setup peer connection
+            this.peerConnection = new RTCPeerConnection({
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' }
+                ]
+            });
+            
+            // Add local stream
+            this.localStream.getTracks().forEach(track => {
+                this.peerConnection.addTrack(track, this.localStream);
+            });
+            
+            // Handle remote stream
+            this.peerConnection.ontrack = (event) => {
+                this.remoteStream = event.streams[0];
+                this.remoteVideo.srcObject = this.remoteStream;
+            };
+            
+            // Handle ICE candidates
+            this.peerConnection.onicecandidate = (event) => {
+                if (event.candidate) {
+                    this.socket.emit('ice-candidate', {
+                        target: this.staffSocketId,
+                        candidate: event.candidate
+                    });
+                }
+            };
+            
+            // Join video room
+            this.socket.emit('join-video-room', {
+                callId: this.currentCallId,
+                role: 'client'
+            });
+            
+            // Show video call interface
+            this.videoCallContainer.style.display = 'flex';
+            
+            // Create and send offer
+            const offer = await this.peerConnection.createOffer();
+            await this.peerConnection.setLocalDescription(offer);
+            
+            this.socket.emit('offer', {
+                target: this.staffSocketId,
+                offer: offer
+            });
+            
+        } catch (error) {
+            console.error('Error starting video call:', error);
+            this.addMessage('Failed to start video call. Please check your camera and microphone permissions.', 'system');
+        }
+    }
+
+    async handleOffer(offer, from) {
+        try {
+            if (!this.peerConnection) {
+                await this.startVideoCall();
+            }
+            
+            await this.peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+            const answer = await this.peerConnection.createAnswer();
+            await this.peerConnection.setLocalDescription(answer);
+            
+            this.socket.emit('answer', {
+                target: from,
+                answer: answer
+            });
+        } catch (error) {
+            console.error('Error handling offer:', error);
+        }
+    }
+
+    async handleAnswer(answer) {
+        try {
+            await this.peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+        } catch (error) {
+            console.error('Error handling answer:', error);
+        }
+    }
+
+    async handleIceCandidate(candidate) {
+        try {
+        if (this.peerConnection) {
+            await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+        }
+        } catch (error) {
+            console.error('Error handling ICE candidate:', error);
+        }
+    }
+
+    endVideoCall() {
+        // Stop local stream
+        if (this.localStream) {
+            this.localStream.getTracks().forEach(track => track.stop());
+            this.localStream = null;
+        }
+        
+        // Close peer connection
+        if (this.peerConnection) {
+            this.peerConnection.close();
+            this.peerConnection = null;
+        }
+        
+        // Clear video elements
+        this.localVideo.srcObject = null;
+        this.remoteVideo.srcObject = null;
+        
+        // Hide video call interface
+        this.videoCallContainer.style.display = 'none';
+        
+        // Leave video room
+        if (this.currentCallId) {
+            this.socket.emit('leave-video-room', { callId: this.currentCallId });
+        }
+        
+        // Reset call state
+        this.currentCallId = null;
+        this.staffSocketId = null;
+        this.isMuted = false;
+        this.isVideoOff = false;
+        
+        this.addMessage('Video call ended.', 'system');
+    }
+
+    toggleMute() {
+        if (this.localStream) {
+            const audioTrack = this.localStream.getAudioTracks()[0];
+            if (audioTrack) {
+                audioTrack.enabled = !audioTrack.enabled;
+                this.isMuted = !audioTrack.enabled;
+                this.muteBtn.classList.toggle('muted', this.isMuted);
+            }
+        }
+    }
+
+    toggleVideo() {
+        if (this.localStream) {
+            const videoTrack = this.localStream.getVideoTracks()[0];
+            if (videoTrack) {
+                videoTrack.enabled = !videoTrack.enabled;
+                this.isVideoOff = !videoTrack.enabled;
+                this.videoBtn.classList.toggle('video-off', this.isVideoOff);
+            }
         }
     }
 }

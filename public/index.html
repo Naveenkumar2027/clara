@@ -85,6 +85,36 @@
             </div>
         </main>
 
+        <!-- Video Call Interface -->
+        <div class="video-call-container" id="videoCallContainer" style="display: none;">
+            <div class="video-call-header">
+                <h3>📹 Video Call</h3>
+                <button id="endCallBtn" class="end-call-btn">
+                    <i class="fas fa-phone-slash"></i> End Call
+                </button>
+            </div>
+            
+            <div class="video-grid">
+                <div class="video-wrapper">
+                    <video id="localVideo" autoplay muted playsinline></video>
+                    <div class="video-label">You</div>
+                </div>
+                <div class="video-wrapper">
+                    <video id="remoteVideo" autoplay playsinline></video>
+                    <div class="video-label">Staff</div>
+                </div>
+            </div>
+            
+            <div class="video-controls">
+                <button id="muteBtn" class="control-btn">
+                    <i class="fas fa-microphone"></i>
+                </button>
+                <button id="videoBtn" class="control-btn">
+                    <i class="fas fa-video"></i>
+                </button>
+            </div>
+        </div>
+
         <!-- Enhanced Error Modal -->
         <div class="error-modal" id="errorModal" style="display: none;">
             <div class="error-content">

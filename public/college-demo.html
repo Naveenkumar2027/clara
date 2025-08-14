@@ -256,16 +256,16 @@
             </div>
 
             <div class="quick-actions">
-                <div class="quick-action" onclick="askQuestion('Tell me about CSE department')">CSE Department</div>
-                <div class="quick-action" onclick="askQuestion('What are the admission requirements?')">Admission Requirements</div>
-                <div class="quick-action" onclick="askQuestion('How much are the fees?')">Fee Structure</div>
-                <div class="quick-action" onclick="askQuestion('Contact information')">Contact Info</div>
-                <div class="quick-action" onclick="askQuestion('Tell me about placements')">Placements</div>
+                <div class="quick-action" data-question="Tell me about CSE department">CSE Department</div>
+                <div class="quick-action" data-question="What are the admission requirements?">Admission Requirements</div>
+                <div class="quick-action" data-question="How much are the fees?">Fee Structure</div>
+                <div class="quick-action" data-question="Contact information">Contact Info</div>
+                <div class="quick-action" data-question="Tell me about placements">Placements</div>
             </div>
 
             <div class="chat-input">
-                <input type="text" id="messageInput" placeholder="Type your question here..." onkeypress="handleKeyPress(event)">
-                <button id="sendButton" onclick="sendMessage()">Send</button>
+                <input type="text" id="messageInput" placeholder="Type your question here...">
+                <button id="sendButton">Send</button>
             </div>
         </div>
 
@@ -303,11 +303,26 @@
     <script>
         let sessionId = 'demo-' + Date.now();
 
-        function handleKeyPress(event) {
-            if (event.key === 'Enter') {
-                sendMessage();
-            }
-        }
+        // Event listeners
+        document.addEventListener('DOMContentLoaded', function() {
+            // Quick action buttons
+            document.querySelectorAll('.quick-action').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const question = this.getAttribute('data-question');
+                    askQuestion(question);
+                });
+            });
+
+            // Send button
+            document.getElementById('sendButton').addEventListener('click', sendMessage);
+
+            // Enter key in input
+            document.getElementById('messageInput').addEventListener('keypress', function(event) {
+                if (event.key === 'Enter') {
+                    sendMessage();
+                }
+            });
+        });
 
         function askQuestion(question) {
             document.getElementById('messageInput').value = question;

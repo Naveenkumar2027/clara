@@ -93,6 +93,11 @@ class StaffDashboard {
         tabBtns.forEach(btn => {
             btn.addEventListener('click', () => this.switchTimetableTab(btn));
         });
+        
+        // Event delegation for dynamically created elements
+        this.callQueue.addEventListener('click', (e) => this.handleCallQueueClick(e));
+        this.weeklyTimetableContainer.addEventListener('click', (e) => this.handleTimetableClick(e));
+        this.callHistory.addEventListener('click', (e) => this.handleCallHistoryClick(e));
     }
 
     setupSocketListeners() {
@@ -106,9 +111,18 @@ class StaffDashboard {
         this.socket.on('call-completed', (data) => this.handleCallCompleted(data));
         
         // Video call signaling
-        this.socket.on('offer', (data) => this.handleOffer(data));
-        this.socket.on('answer', (data) => this.handleAnswer(data));
-        this.socket.on('ice-candidate', (data) => this.handleIceCandidate(data));
+        this.socket.on('offer', (data) => {
+            console.log('Received offer from:', data.from);
+            this.handleOffer(data.offer, data.from);
+        });
+        this.socket.on('answer', (data) => {
+            console.log('Received answer from:', data.from);
+            this.handleAnswer(data.answer);
+        });
+        this.socket.on('ice-candidate', (data) => {
+            console.log('Received ICE candidate from:', data.from);
+            this.handleIceCandidate(data.candidate);
+        });
         
         // Decision responses
         this.socket.on('decision-saved', (data) => this.handleDecisionSaved(data));
@@ -177,11 +191,12 @@ class StaffDashboard {
     addCallToQueue(callData) {
         const callItem = document.createElement('div');
         callItem.className = 'call-item';
+        callItem.setAttribute('data-call-id', callData.callId);
         callItem.innerHTML = `
             <h3>${callData.clientName}</h3>
             <p>${callData.purpose}</p>
             <div class="time">${new Date(callData.timestamp).toLocaleTimeString()}</div>
-            <button class="accept-call-btn" onclick="staffDashboard.acceptCall('${callData.callId}')">
+            <button class="accept-call-btn" data-call-id="${callData.callId}">
                 Accept Call
             </button>
         `;
@@ -194,10 +209,7 @@ class StaffDashboard {
             this.socket.emit('accept-call', { callId });
             this.currentCall = { id: callId };
             
-            // Initialize video call
-            await this.initializeVideoCall();
-            
-            this.showNotification('Call accepted!', 'success');
+            this.showNotification('Call accepted! Starting video call...', 'success');
         } catch (error) {
             this.showNotification('Failed to accept call', 'error');
         }
@@ -217,7 +229,8 @@ class StaffDashboard {
             // Setup peer connection
             this.peerConnection = new RTCPeerConnection({
                 iceServers: [
-                    { urls: 'stun:stun.l.google.com:19302' }
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' }
                 ]
             });
             
@@ -237,11 +250,17 @@ class StaffDashboard {
             this.peerConnection.onicecandidate = (event) => {
                 if (event.candidate) {
                     this.socket.emit('ice-candidate', {
-                        target: this.currentCall.clientSocketId,
+                        target: this.clientSocketId,
                         candidate: event.candidate
                     });
                 }
             };
+            
+            // Join video room
+            this.socket.emit('join-video-room', {
+                callId: this.currentCall.callId,
+                role: 'staff'
+            });
             
             // Show call controls
             this.callControls.style.display = 'flex';
@@ -255,7 +274,9 @@ class StaffDashboard {
 
     handleCallStarted(data) {
         this.currentCall = data;
-        this.showNotification('Call started!', 'success');
+        this.clientSocketId = data.clientSocketId;
+        this.showNotification('Call started! Initializing video call...', 'success');
+        this.initializeVideoCall();
     }
 
     handleOffer(data) {
@@ -673,7 +694,7 @@ class StaffDashboard {
                                 <div class="class-name">${slotAtThisTime.class}</div>
                                 ${slotAtThisTime.note ? `<div class="note">${slotAtThisTime.note}</div>` : ''}
                             </div>
-                            <button class="delete-slot-btn" onclick="staffDashboard.deleteTimeSlot('${day}', ${daySchedule.timeSlots.indexOf(slotAtThisTime)})">
+                            <button class="delete-slot-btn" data-day="${day}" data-index="${daySchedule.timeSlots.indexOf(slotAtThisTime)}">
                                 <i class="fas fa-trash"></i>
                             </button>
                         </div>
@@ -746,7 +767,7 @@ class StaffDashboard {
                             <span class="room">${slot.room}</span>
                         </div>
                     </div>
-                    <button class="delete-slot-btn" onclick="staffDashboard.deleteTimeSlot('${day}', ${index})">
+                    <button class="delete-slot-btn" data-day="${day}" data-index="${index}">
                         <i class="fas fa-trash"></i>
                     </button>
                 </div>
@@ -778,7 +799,7 @@ class StaffDashboard {
                     <div class="oh-day">${this.capitalizeFirst(oh.day)}</div>
                     <div class="oh-time">${oh.startTime} - ${oh.endTime}</div>
                     <div class="oh-location">${oh.location}</div>
-                    <button class="delete-oh-btn" onclick="staffDashboard.deleteOfficeHour(${index})">
+                    <button class="delete-oh-btn" data-index="${index}">
                         <i class="fas fa-trash"></i>
                     </button>
                 </div>
@@ -859,6 +880,81 @@ class StaffDashboard {
     // Add days array property
     get days() {
         return ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    }
+
+    /**
+     * Handle call queue clicks (event delegation)
+     */
+    handleCallQueueClick(e) {
+        if (e.target.closest('.accept-call-btn')) {
+            const callId = e.target.closest('.accept-call-btn').getAttribute('data-call-id');
+            this.acceptCall(callId);
+        }
+    }
+
+    /**
+     * Handle video call offer
+     */
+    async handleOffer(offer, from) {
+        try {
+            if (!this.peerConnection) {
+                await this.initializeVideoCall();
+            }
+            
+            await this.peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+            const answer = await this.peerConnection.createAnswer();
+            await this.peerConnection.setLocalDescription(answer);
+            
+            this.socket.emit('answer', {
+                target: from,
+                answer: answer
+            });
+        } catch (error) {
+            console.error('Error handling offer:', error);
+        }
+    }
+
+    /**
+     * Handle video call answer
+     */
+    async handleAnswer(answer) {
+        try {
+            await this.peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+        } catch (error) {
+            console.error('Error handling answer:', error);
+        }
+    }
+
+    /**
+     * Handle ICE candidate
+     */
+    async handleIceCandidate(candidate) {
+        try {
+            if (this.peerConnection) {
+                await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+            }
+        } catch (error) {
+            console.error('Error handling ICE candidate:', error);
+        }
+    }
+
+    /**
+     * Handle timetable clicks (event delegation)
+     */
+    handleTimetableClick(e) {
+        if (e.target.closest('.delete-slot-btn')) {
+            const btn = e.target.closest('.delete-slot-btn');
+            const day = btn.getAttribute('data-day');
+            const index = parseInt(btn.getAttribute('data-index'));
+            this.deleteTimeSlot(day, index);
+        }
+    }
+
+    /**
+     * Handle call history clicks (event delegation)
+     */
+    handleCallHistoryClick(e) {
+        // Add any call history specific click handlers here
     }
 
     /**

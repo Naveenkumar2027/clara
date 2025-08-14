@@ -20,12 +20,12 @@
     <div class="container">
         <h2>📋 Configuration Status</h2>
         <div id="configStatus">Loading...</div>
-        <button onclick="getConfig()">Refresh Config</button>
+        <button id="refreshConfigBtn">Refresh Config</button>
     </div>
 
     <div class="container">
         <h2>🧪 Connection Test</h2>
-        <button onclick="testConnection()">Test Connection</button>
+        <button id="testConnectionBtn">Test Connection</button>
         <div id="connectionStatus"></div>
     </div>
 
@@ -36,14 +36,22 @@
             <option value="conversation_processed">Conversation Processed</option>
             <option value="call_processed">Call Processed</option>
         </select>
-        <button onclick="triggerWebhook()">Trigger Webhook</button>
+        <button id="triggerWebhookBtn">Trigger Webhook</button>
         <div id="triggerStatus"></div>
     </div>
 
     <script>
         const API_BASE = '/api/n8n';
 
-        window.onload = function() { getConfig(); };
+        // Event listeners
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('refreshConfigBtn').addEventListener('click', getConfig);
+            document.getElementById('testConnectionBtn').addEventListener('click', testConnection);
+            document.getElementById('triggerWebhookBtn').addEventListener('click', triggerWebhook);
+            
+            // Load config on page load
+            getConfig();
+        });
 
         async function getConfig() {
             try {
